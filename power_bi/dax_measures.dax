@@ -1,0 +1,60 @@
+// DAX measures for the Retail Sales Performance dashboard.
+// Create a blank table called _Measures (Home > Enter data > OK) and add each one with
+// Modeling > New measure. Tables: FactSales, DimProduct, DimCustomer, DimGeography, DimDate.
+
+// ---- Core ---------------------------------------------------------------------------
+Total Sales     = SUM ( FactSales[Sales] )
+Total Profit    = SUM ( FactSales[Profit] )
+Profit Margin   = DIVIDE ( [Total Profit], [Total Sales] )
+Order Lines     = COUNTROWS ( FactSales )
+Orders          = DISTINCTCOUNT ( FactSales[Order ID] )
+Quantity        = SUM ( FactSales[Quantity] )
+Avg Discount    = AVERAGE ( FactSales[Discount] )
+
+// ---- Time intelligence (DimDate must be marked as a date table) -------------------
+Sales LY        = CALCULATE ( [Total Sales], SAMEPERIODLASTYEAR ( DimDate[Date] ) )
+Sales YoY %     = DIVIDE ( [Total Sales] - [Sales LY], [Sales LY] )
+Profit LY       = CALCULATE ( [Total Profit], SAMEPERIODLASTYEAR ( DimDate[Date] ) )
+Profit YoY %    = DIVIDE ( [Total Profit] - [Profit LY], [Profit LY] )
+Sales YTD       = TOTALYTD ( [Total Sales], DimDate[Date] )
+
+Running Total Sales =
+CALCULATE (
+    [Total Sales],
+    FILTER ( ALL ( DimDate[Date] ), DimDate[Date] <= MAX ( DimDate[Date] ) )
+)
+
+// ---- Discount analysis --------------------------------------------------------------
+// Discount Cap is a What-if parameter: Modeling > New parameter > Numeric range,
+// name "Discount Cap", 0 to 0.8, increment 0.05, default 0.2. Power BI creates
+// 'Discount Cap'[Discount Cap Value] automatically.
+Cap = SELECTEDVALUE ( 'Discount Cap'[Discount Cap Value], 0.2 )
+
+Sales Above Cap  = VAR c = [Cap] RETURN CALCULATE ( [Total Sales],  FactSales[Discount] > c )
+Profit Above Cap = VAR c = [Cap] RETURN CALCULATE ( [Total Profit], FactSales[Discount] > c )
+Margin Above Cap = DIVIDE ( [Profit Above Cap], [Sales Above Cap] )
+Margin At Or Below Cap =
+VAR c = [Cap]
+RETURN
+    DIVIDE (
+        CALCULATE ( [Total Profit], FactSales[Discount] <= c ),
+        CALCULATE ( [Total Sales],  FactSales[Discount] <= c )
+    )
+
+Total Losses = CALCULATE ( [Total Profit], FactSales[Profit] < 0 )
+Losses Above Cap = VAR c = [Cap] RETURN CALCULATE ( [Total Profit], FactSales[Profit] < 0, FactSales[Discount] > c )
+% of Losses Above Cap = DIVIDE ( [Losses Above Cap], [Total Losses] )
+
+// Profit recovered if every loss-making sub-category caps discounts
+// (assumes those lines break even instead of losing money)
+Cap Profit Gain =
+VAR LossSubCats =
+    FILTER ( VALUES ( DimProduct[Sub-Category] ), CALCULATE ( [Total Profit], ALL ( FactSales[Discount] ) ) < 0 )
+RETURN
+    - SUMX ( LossSubCats, [Profit Above Cap] )
+
+Cap Gain % = DIVIDE ( [Cap Profit Gain], CALCULATE ( [Total Profit], ALL ( DimProduct ) ) )
+
+// ---- Returns -------------------------------------------------------------------------
+Returned Sales = CALCULATE ( [Total Sales], FactSales[Returned] = "Yes" )
+Return Rate %  = DIVIDE ( CALCULATE ( [Orders], FactSales[Returned] = "Yes" ), [Orders] )
